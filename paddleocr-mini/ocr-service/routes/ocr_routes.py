@@ -3,6 +3,8 @@ from fastapi import APIRouter, UploadFile, File, HTTPException
 from services.ocr_service import OCRService
 from schemas.ocr_response import OCRResponse
 
+import errno
+from fastapi import HTTPException
 import logging
 
 from paddleocr import (
@@ -29,6 +31,7 @@ async def proccess_document(
             status_code=400,
             detail="No filename was provided."
         )
+    filename = file.filename or "documento.pdf"
     
     allowed_extensions = {
         ".pdf",
@@ -62,7 +65,6 @@ async def proccess_document(
 
     except (NetworkError, ServiceUnavailableError) as exc:
         logger.exception("Remote PaddleOCR service unavailable")
-
         raise HTTPException(
             status_code=503,
             detail="Serviço OCR temporariamente indisponível."
@@ -92,6 +94,17 @@ async def proccess_document(
             detail="O serviço OCR retornou uma falha."
         ) from exc
 
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            raise HTTPException(
+                status_code=507,
+                detail=(
+                    "Armazenamento temporário indisponível. "
+                    "Não foi possível processar o documento."
+                ),
+            ) from exc
+
+        raise
 
     return OCRResponse(
         filename=file.filename,
@@ -99,3 +112,5 @@ async def proccess_document(
         page_count=len(pages),
         pages=pages
     )
+
+    

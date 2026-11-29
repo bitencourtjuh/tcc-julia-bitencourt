@@ -22,8 +22,10 @@ import com.client.ocr_client.dto.OCRResponse;
 import com.client.ocr_client.entity.Auditoria;
 import com.client.ocr_client.entity.Document;
 import com.client.ocr_client.entity.DocumentDraft;
+import com.client.ocr_client.entity.DocumentFile;
 import com.client.ocr_client.entity.Validacao;
 import com.client.ocr_client.repository.AuditoriaRepository;
+import com.client.ocr_client.repository.DocumentFileRepository;
 import com.client.ocr_client.repository.DocumentoRepository;
 import com.client.ocr_client.repository.ValidacaoRepository;
 
@@ -39,6 +41,7 @@ public class DocumentService {
     private final ValidacaoRepository validacaoRepository;
     private final AuditoriaRepository auditoriaRepository;
     private final DocumentCanonicalizer canonicalizer;
+    private final DocumentFileRepository documentFileRepository;
 
     public DocumentService(
             OcrClient ocrClient,
@@ -49,7 +52,8 @@ public class DocumentService {
             CpfValidator cpfValidator,
             ValidacaoRepository validacaoRepository,
             AuditoriaRepository auditoriaRepository,
-            DocumentCanonicalizer canonicalizer) {
+            DocumentCanonicalizer canonicalizer,
+            DocumentFileRepository documentFileRepository) {
         this.ocrClient = ocrClient;
         this.documentExtractor = documentExtractor;
         this.documentoRepository = documentoRepository;
@@ -59,6 +63,7 @@ public class DocumentService {
         this.validacaoRepository = validacaoRepository;
         this.auditoriaRepository = auditoriaRepository;
         this.canonicalizer = canonicalizer;
+        this.documentFileRepository = documentFileRepository;
     }
 
     public DocumentProcessResponse processar(
@@ -98,7 +103,9 @@ public class DocumentService {
 
         UUID processamentoId = documentDraftStore.create(
                 file.getOriginalFilename(),
-                textoExtraido
+                textoExtraido,
+                detectarMimeType(file.getBytes()),
+                file.getBytes()
         );
 
         return new DocumentProcessResponse(
@@ -176,6 +183,15 @@ public class DocumentService {
         document.setHashSha256(hashService.gerarHash(conteudoCanonico));
 
         Document salvo = documentoRepository.save(document);
+
+        DocumentFile arquivo = documentFileRepository
+                .findById(request.processamentoId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Arquivo original não encontrado."
+                ));
+
+        arquivo.setDocumentoId(salvo.getId());
 
         // Record para verificação
         Validacao validacao = new Validacao();
@@ -287,6 +303,55 @@ public class DocumentService {
                 hashRegistrado,
                 hashCalculado
         );
+    }
+
+    private String detectarMimeType(byte[] bytes) {
+        if (bytes == null || bytes.length < 4) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Arquivo inválido ou vazio."
+            );
+        }
+
+        if (bytes[0] == 0x25
+                && bytes[1] == 0x50
+                && bytes[2] == 0x44
+                && bytes[3] == 0x46) {
+            return "application/pdf";
+        }
+
+        if (bytes.length >= 8
+                && (bytes[0] & 0xFF) == 0x89
+                && bytes[1] == 0x50
+                && bytes[2] == 0x4E
+                && bytes[3] == 0x47
+                && bytes[4] == 0x0D
+                && bytes[5] == 0x0A
+                && bytes[6] == 0x1A
+                && bytes[7] == 0x0A) {
+            return "image/png";
+        }
+
+        if ((bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8
+                && (bytes[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Arquivo não é um PDF, PNG ou JPEG válido."
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentFile obterArquivo(Long documentoId) {
+        return documentFileRepository
+                .findByDocumentoId(documentoId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Arquivo original não disponível."
+                ));
     }
 
 }
