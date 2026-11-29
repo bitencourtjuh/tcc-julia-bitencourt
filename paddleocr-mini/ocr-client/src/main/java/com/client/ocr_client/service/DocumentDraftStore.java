@@ -8,23 +8,31 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.client.ocr_client.entity.DocumentDraft;
+import com.client.ocr_client.entity.DocumentFile;
 import com.client.ocr_client.repository.DocumentDraftRepository;
+import com.client.ocr_client.repository.DocumentFileRepository;
 
 @Service
 public class DocumentDraftStore {
 
+    private final DocumentFileRepository documentFileRepository;
+
     private final DocumentDraftRepository repository;
 
     public DocumentDraftStore(
-            DocumentDraftRepository repository
+            DocumentDraftRepository repository,
+            DocumentFileRepository documentFileRepository
     ) {
         this.repository = repository;
+        this.documentFileRepository = documentFileRepository;
     }
 
     @Transactional
     public UUID create(
             String nomeArquivo,
-            String textoExtraido
+            String textoExtraido,
+            String mimeType,
+            byte[] conteudo
     ) {
         UUID id = UUID.randomUUID();
 
@@ -34,7 +42,15 @@ public class DocumentDraftStore {
                 textoExtraido
         );
 
+        DocumentFile arquivo = new DocumentFile(
+                id,
+                nomeArquivo,
+                mimeType,
+                conteudo
+        );
+
         repository.save(draft);
+        documentFileRepository.save(arquivo);
 
         return id;
     }

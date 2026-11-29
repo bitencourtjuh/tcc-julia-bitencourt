@@ -22,6 +22,16 @@ import com.client.ocr_client.entity.Document;
 import com.client.ocr_client.service.DocumentService;
 import com.client.ocr_client.dto.DocumentIntegrityResponse;
 
+import java.nio.charset.StandardCharsets;
+
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+
+import com.client.ocr_client.entity.DocumentFile;
+
 @RestController
 @RequestMapping("/api/documentos")
 public class DocumentoController {
@@ -110,4 +120,37 @@ public class DocumentoController {
     ) {
         return documentService.verifyIntegrity(id);
     }
+
+
+    @GetMapping("/{id}/arquivo")
+    public ResponseEntity<byte[]> obterArquivo(
+            @PathVariable("id") Long id
+    ) {
+        DocumentFile arquivo = documentService.obterArquivo(id);
+
+        byte[] bytes = arquivo.getConteudo();
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(
+                        arquivo.getMimeType()
+                ))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.inline()
+                                .filename(
+                                        arquivo.getNomeArquivo(),
+                                        StandardCharsets.UTF_8
+                                )
+                                .build()
+                                .toString()
+                )
+                .header(
+                        "X-Content-Type-Options",
+                        "nosniff"
+                )
+                .contentLength(bytes.length)
+                .body(bytes);
+    }
+
 }
